@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useRef,
   useCallback,
+  useMemo,
 } from "react";
 
 export interface Project {
@@ -23,6 +24,7 @@ export interface Project {
   updatedAt?: string;
   pushedAt?: string;
   isFork?: boolean;
+  isPrivate?: boolean;
 }
 
 function cleanHomepage(url?: string | null): string | undefined {
@@ -37,11 +39,13 @@ function cleanHomepage(url?: string | null): string | undefined {
 const ProjectsContext = createContext<{
   pinnedProjects: Project[];
   allProjects: Project[];
+  publicProjects: Project[];
   loading: boolean;
   error: string | null;
 }>({
   pinnedProjects: [],
   allProjects: [],
+  publicProjects: [],
   loading: true,
   error: null,
 });
@@ -62,6 +66,7 @@ const getPinnedProjectsQuery = `
               updatedAt
               pushedAt
               isFork
+              isPrivate
               stargazerCount
               forks {
                 totalCount
@@ -95,6 +100,7 @@ const getAllProjectsQuery = `
             updatedAt
             pushedAt
             isFork
+            isPrivate
             stargazerCount
             forks {
               totalCount
@@ -155,6 +161,7 @@ async function fetchGitHubProjectsRest(): Promise<{
       updatedAt: repo.updated_at,
       pushedAt: repo.pushed_at,
       isFork: repo.fork,
+      isPrivate: Boolean(repo.private),
     }));
     return { projects, error: undefined };
   } catch {
@@ -221,6 +228,7 @@ async function fetchGitHubProjects(
         updatedAt: repo.updatedAt,
         pushedAt: repo.pushedAt,
         isFork: repo.isFork,
+        isPrivate: Boolean(repo.isPrivate),
       };
     });
 
@@ -234,7 +242,7 @@ async function fetchGitHubProjects(
   }
 }
 
-const PROJECTS_CACHE_KEY = "portfolio_projects_cache_v7";
+const PROJECTS_CACHE_KEY = "portfolio_projects_cache_v8";
 const PROJECTS_CACHE_TTL = 15 * 60 * 1000; // 15 minutes
 
 interface ProjectsCache {
@@ -281,6 +289,11 @@ export const ProjectsProvider = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const fetched = useRef(false);
+
+  const publicProjects = useMemo(
+    () => allProjects.filter((p) => !p.isPrivate),
+    [allProjects],
+  );
 
   const fetchProjects = useCallback(async () => {
     // Check cache first — avoids 2 GraphQL round-trips on repeat visits
@@ -337,7 +350,7 @@ export const ProjectsProvider = ({
 
   return (
     <ProjectsContext.Provider
-      value={{ pinnedProjects, allProjects, loading, error }}
+      value={{ pinnedProjects, allProjects, publicProjects, loading, error }}
     >
       {children}
     </ProjectsContext.Provider>

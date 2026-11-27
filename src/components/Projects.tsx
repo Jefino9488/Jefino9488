@@ -79,9 +79,16 @@ function RowSkeleton() {
 }
 
 export default function Projects() {
-  const { pinnedProjects, allProjects, loading, error } = useProjects();
+  const { pinnedProjects, allProjects, publicProjects, loading, error } =
+    useProjects();
   const { profile, stats } = useGitHubData();
   const [filterMode, setFilterMode] = useState<"featured" | "all">("featured");
+
+  const visiblePublicProjects =
+    publicProjects && publicProjects.length > 0
+      ? publicProjects
+      : allProjects.filter((p) => !p.isPrivate);
+  const visiblePinnedProjects = pinnedProjects.filter((p) => !p.isPrivate);
 
   if (loading) {
     return (
@@ -128,10 +135,10 @@ export default function Projects() {
 
   const displayedProjects =
     filterMode === "featured"
-      ? pinnedProjects.length > 0
-        ? pinnedProjects
-        : allProjects.slice(0, 6)
-      : allProjects;
+      ? visiblePinnedProjects.length > 0
+        ? visiblePinnedProjects
+        : visiblePublicProjects.slice(0, 6)
+      : visiblePublicProjects;
 
   return (
     <div className="min-h-screen text-foreground">
@@ -150,7 +157,7 @@ export default function Projects() {
                   : "text-fg-muted hover:text-foreground"
               }`}
             >
-              Featured ({pinnedProjects.length || 6})
+              Featured ({visiblePinnedProjects.length || Math.min(6, visiblePublicProjects.length)})
             </button>
             <button
               onClick={() => setFilterMode("all")}
@@ -195,7 +202,7 @@ export default function Projects() {
               <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-fg-muted">
                 <Github className="h-4 w-4 text-primary" />
                 <span className="tabular-nums">
-                  {profile.public_repos} repos
+                  {allProjects.length || profile.public_repos} repos
                 </span>
                 <span className="text-line-strong">·</span>
                 <span className="tabular-nums">

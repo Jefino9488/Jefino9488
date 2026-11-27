@@ -13,6 +13,7 @@ import { useProjects } from "./ProjectsContext";
 import PageHeader from "./PageHeader";
 import NextPageLink from "./NextPageLink";
 import MarkdownRenderer from "./MarkdownRenderer";
+import NotFound from "./NotFound";
 
 const GITHUB_TOKEN = import.meta.env.VITE_GITHUB_TOKEN;
 
@@ -46,6 +47,7 @@ interface RepoDetail {
   topics: string[];
   html_url: string;
   visibility: string;
+  private?: boolean;
   default_branch: string;
 }
 
@@ -127,6 +129,14 @@ export default function ProjectDetail() {
   const displayName = name
     ? name.charAt(0).toUpperCase() + name.slice(1).replace(/-/g, " ")
     : "Project";
+
+  if (
+    project?.isPrivate ||
+    repoDetail?.visibility === "private" ||
+    repoDetail?.private
+  ) {
+    return <NotFound />;
+  }
 
   return (
     <div className="min-h-screen text-foreground">

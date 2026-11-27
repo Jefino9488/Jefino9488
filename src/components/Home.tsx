@@ -142,8 +142,11 @@ export default function Home() {
       return [];
     }
 
-    // 1. Sort all repos by push/update time descending (latest commit first)
-    const sortedByPushed = [...allProjects].sort((a, b) => {
+    // Only public repositories are eligible for the bento grid
+    const publicRepos = allProjects.filter((p) => !p.isPrivate);
+
+    // 1. Sort public repos by push/update time descending (latest commit first)
+    const sortedByPushed = [...publicRepos].sort((a, b) => {
       const timeA = new Date(a.pushedAt || a.updatedAt || 0).getTime();
       const timeB = new Date(b.pushedAt || b.updatedAt || 0).getTime();
       return timeB - timeA;
@@ -158,9 +161,10 @@ export default function Home() {
 
     if (!latestProject) return [];
 
-    // 3. For slots 002 and 003, select from pinned repos, then remaining sorted repos
+    // 3. For slots 002 and 003, select from pinned repos (public only), then remaining sorted repos
+    const publicPinned = pinnedProjects.filter((p) => !p.isPrivate);
     const remainingCandidates: Project[] = [
-      ...pinnedProjects,
+      ...publicPinned,
       ...sortedByPushed,
     ].filter(
       (p) =>
@@ -544,7 +548,9 @@ export default function Home() {
                 <dl className="grid grid-cols-3 gap-3">
                   <div className="space-y-1">
                     <dd className="font-mono text-xl font-medium">
-                      {typeof profile?.public_repos === "number" ? (
+                      {allProjects.length > 0 ? (
+                        <CountUp value={allProjects.length} />
+                      ) : typeof profile?.public_repos === "number" ? (
                         <CountUp value={profile.public_repos} />
                       ) : (
                         "—"
