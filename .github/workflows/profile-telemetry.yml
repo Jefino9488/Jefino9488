@@ -1,0 +1,65 @@
+name: Refresh profile telemetry
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'scripts/render_profile.py'
+      - '.github/workflows/profile-telemetry.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: profile-telemetry
+  cancel-in-progress: false
+
+jobs:
+  render:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Prepare generated output branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          dest="$RUNNER_TEMP/profile-output"
+          if git ls-remote --exit-code --heads origin refs/heads/profile-output >/dev/null; then
+            git fetch --no-tags origin refs/heads/profile-output:refs/remotes/origin/profile-output
+            git worktree add --detach "$dest" refs/remotes/origin/profile-output
+          else
+            status=$?
+            if [ "$status" -ne 2 ]; then exit "$status"; fi
+            git worktree add --detach "$dest" HEAD
+            git -C "$dest" switch --orphan profile-output
+          fi
+
+      - name: Render profile SVG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROFILE_STATS_TOKEN: ${{ secrets.PROFILE_STATS_TOKEN }}
+          PROFILE_LOGIN: ${{ github.repository_owner }}
+        run: python3 scripts/render_profile.py --output "$RUNNER_TEMP/profile-output/assets/profile"
+
+      - name: Publish generated SVG only
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/profile-output"
+          git add -- assets/profile/profile.svg
+          if git diff --cached --quiet; then
+            echo 'No telemetry changes.'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'chore: refresh profile telemetry SVG'
+          git push origin HEAD:refs/heads/profile-output
