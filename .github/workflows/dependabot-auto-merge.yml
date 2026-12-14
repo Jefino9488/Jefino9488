@@ -1,48 +1,64 @@
 name: Dependabot Auto-Merge
 
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["Dependabot CI"]
+    types: [completed]
 
 permissions:
   contents: write
   pull-requests: write
 
 jobs:
-  validate-and-merge:
+  auto-merge:
     runs-on: ubuntu-latest
-    if: github.actor == 'dependabot[bot]'
+    if: >
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
     steps:
-      - name: Checkout PR code
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-
-      - name: Setup Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm install
-
-      - name: Run ESLint
-        run: npm run lint
-
-      - name: Run Build Test
-        run: npm run build
-
-      - name: Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@v2
-        with:
-          github-token: "${{ secrets.GITHUB_TOKEN }}"
-
-      - name: Approve and Auto-Merge PR
-        run: |
-          gh pr review --approve "$PR_URL"
-          gh pr merge --auto --squash "$PR_URL"
+      - name: Approve and Merge Dependabot PR
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+        run: |
+          set -euo pipefail
+
+          pr_num="$PR_NUMBER"
+          if [ -z "$pr_num" ]; then
+            pr_num=$(gh pr list \
+              --repo "$REPO" \
+              --state open \
+              --head "$HEAD_BRANCH" \
+              --json number,headRefOid \
+              --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number" | head -n 1)
+          fi
+
+          if [ -z "$pr_num" ]; then
+            echo "No matching open PR found for $HEAD_BRANCH ($HEAD_SHA); skipping."
+            exit 0
+          fi
+
+          pr_author=$(gh api "repos/${REPO}/pulls/${pr_num}" --jq '.user.login')
+          pr_head=$(gh api "repos/${REPO}/pulls/${pr_num}" --jq '.head.sha')
+
+          if [ "$pr_author" != "dependabot[bot]" ]; then
+            echo "PR #$pr_num author is '$pr_author', not dependabot[bot]; skipping."
+            exit 0
+          fi
+
+          if [ "$pr_head" != "$HEAD_SHA" ]; then
+            echo "PR #$pr_num head changed ($pr_head != $HEAD_SHA); waiting for newer run."
+            exit 0
+          fi
+
+          gh pr review "$pr_num" --repo "$REPO" --approve || true
+
+          merge_state=$(gh pr view "$pr_num" --repo "$REPO" --json mergeStateStatus --jq '.mergeStateStatus')
+          if [ "$merge_state" = "CLEAN" ]; then
+            gh pr merge "$pr_num" --repo "$REPO" --squash
+          else
+            gh pr merge "$pr_num" --repo "$REPO" --auto --squash
+          fi
